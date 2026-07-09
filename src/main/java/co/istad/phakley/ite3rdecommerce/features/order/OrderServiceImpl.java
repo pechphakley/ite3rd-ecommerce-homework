@@ -2,16 +2,13 @@ package co.istad.phakley.ite3rdecommerce.features.order;
 
 import co.istad.phakley.ite3rdecommerce.features.order.dto.CreateOrderRequest;
 import co.istad.phakley.ite3rdecommerce.features.order.dto.OrderResponse;
-import co.istad.phakley.ite3rdecommerce.features.order.dto.UpdateStatusRequest;
 import co.istad.phakley.ite3rdecommerce.features.product.Product;
 import co.istad.phakley.ite3rdecommerce.features.product.ProductRepository;
+import co.istad.phakley.ite3rdecommerce.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -29,9 +26,13 @@ public class OrderServiceImpl implements OrderService {
     private final OrderMapper orderMapper;
 
     @Override
-    @Transactional
     public OrderResponse createNew(CreateOrderRequest createOrderRequest) {
+
+        final Order order = orderMapper.mapCreateOrderRequestToOrder(createOrderRequest);
+
         List<OrderLine> orderLines = new ArrayList<>();
+
+        // Validate order lines (LIST)
         boolean isValidOrder = createOrderRequest.orderLines().stream()
                 .allMatch(orderLineDto -> {
 
@@ -43,87 +44,32 @@ public class OrderServiceImpl implements OrderService {
                         orderLine.setProduct(productOptional.get());
                         orderLine.setQty(orderLineDto.qty());
                         orderLine.setUnitPrice(orderLineDto.unitPrice());
+                        orderLine.setOrder(order);
                         orderLines.add(orderLine);
                         return true;
                     }
-                    return false;
 
+                    return false;
                 });
+
         if (!isValidOrder) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid product code");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Invalid order line");
         }
 
-        Order order = new Order();
-        order.setAddress(createOrderRequest.address());
-        order.setDiscount(createOrderRequest.discount());
-        order.setRemark(createOrderRequest.remark());
         order.setOrderLines(orderLines);
-        order.setCustomerId("ISTAD");
+
+        order.setCustomerId(SecurityUtils.extractUserId());
+        //security
+
         order.setIsDeleted(false);
         order.setOrderedAt(LocalDateTime.now());
         order.setStatus(false);
 
-        order = orderRepository.save(order);
+        Order savedOrder = orderRepository.save(order);
 
-        return orderMapper.mapOrderToOrderResponse(order);
+        return orderMapper.mapOrderToOrderResponse(savedOrder);
     }
 
-    @Override
-    public Page<OrderResponse> findAllOrders(Pageable pageable) {
-        // Only return non-deleted orders
-        Page<Order> orders = orderRepository.findByIsDeletedFalse(pageable);
-        return orders.map(orderMapper::mapOrderToOrderResponse);
-    }
 
-    @Override
-    public OrderResponse findOrderById(Long id) {
-        Order order = orderRepository.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Order not found with id: " + id
-                ));
-        return orderMapper.mapOrderToOrderResponse(order);
-    }
-
-    @Override
-    @Transactional
-    public OrderResponse softDeleteOrder(Long id) {
-        Order order = orderRepository.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Order not found with id: " + id
-                ));
-
-        order.setIsDeleted(true);
-        order = orderRepository.save(order);
-
-        return orderMapper.mapOrderToOrderResponse(order);
-    }
-
-    @Override
-    @Transactional
-    public void hardDeleteOrder(Long id) {
-        Order order = orderRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Order not found with id: " + id
-                ));
-
-        orderRepository.delete(order);
-    }
-
-    @Override
-    @Transactional
-    public OrderResponse updatePaymentStatus(Long id, UpdateStatusRequest request) {
-        Order order = orderRepository.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Order not found with id: " + id
-                ));
-
-        order.setStatus(request.status());
-        order = orderRepository.save(order);
-
-        return orderMapper.mapOrderToOrderResponse(order);
-    }
 }
